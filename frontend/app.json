@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "CampusRide",
+    "slug": "campusride",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "campusride",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/campusride-logo.png",
+    "splash": {
+      "image": "./assets/campusride-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6F7F9"
+    },
+    "android": {
+      "package": "com.campusride.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/campusride-adaptive.png",
+        "backgroundColor": "#101722"
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "RECORD_AUDIO"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.campusride.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "CampusRide uses your location to search pickup nodes and stream live ride location."
+      }
+    },
+    "plugins": [
+      "expo-font"
+    ]
+  }
+}

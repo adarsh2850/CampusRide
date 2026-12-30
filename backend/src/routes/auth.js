@@ -6,8 +6,7 @@ const User = require('../models/User');
 const { validate } = require('../middleware/validate');
 const { protect } = require('../middleware/auth');
 const { registerSchema, verifySchema, loginSchema } = require('../validators/schemas');
-const { generateNumericOtp, hashOtp, safeEqual, isCollegeEmail } = require('../utils/otp');
-const { sendEmailOtp } = require('../utils/mailer');
+const { generateNumericOtp, hashOtp, safeEqual } = require('../utils/otp');
 const { publicUser } = require('./presenters');
 
 const router = express.Router();
@@ -25,23 +24,18 @@ function setTokenCookie(res, userId) {
 
 router.post('/register', authLimiter, validate(registerSchema), async (req, res, next) => {
   try {
-    const { name, email, password } = req.body;
-    if (!isCollegeEmail(email)) {
-      return res.status(400).json({ message: 'Use your official college email' });
-    }
+    const { name, email, password, phone, role } = req.body;
     const existing = await User.findOne({ email: email.toLowerCase() });
     if (existing) return res.status(409).json({ message: 'Email already registered' });
 
-    const otp = generateNumericOtp(6);
     await User.create({
       name,
       email,
       passwordHash: await bcrypt.hash(password, 10),
-      emailOtpHash: hashOtp(otp),
-      emailOtpExpires: new Date(Date.now() + 10 * 60 * 1000),
+      phone,
+      role,
     });
-    await sendEmailOtp(email, otp);
-    res.status(201).json({ message: 'Verification code sent' });
+    res.status(201).json({ message: 'Account created' });
   } catch (err) {
     next(err);
   }
@@ -72,7 +66,6 @@ router.post('/login', authLimiter, validate(loginSchema), async (req, res, next)
     if (!user || !(await bcrypt.compare(req.body.password, user.passwordHash))) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
-    if (!user.isEmailVerified) return res.status(403).json({ message: 'Verify your email first' });
     if (user.isSuspended) return res.status(403).json({ message: 'Account suspended' });
     setTokenCookie(res, user._id.toString());
     res.json({ user: publicUser(user) });

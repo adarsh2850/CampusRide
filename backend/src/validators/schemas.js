@@ -9,6 +9,8 @@ const registerSchema = Joi.object({
   name: Joi.string().trim().min(2).max(80).required(),
   email: Joi.string().email().required(),
   password: Joi.string().min(8).max(72).required(),
+  phone: Joi.string().trim().pattern(/^(?:\+91[\s-]?)?[6-9]\d{9}$/).required(),
+  role: Joi.string().valid('commuter', 'rider').required(),
 });
 
 const verifySchema = Joi.object({
