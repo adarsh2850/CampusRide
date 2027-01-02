@@ -12,8 +12,8 @@ const { publicUser } = require('./presenters');
 const router = express.Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true });
 
-function setTokenCookie(res, userId) {
-  const token = jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
+function setTokenCookie(res, userId, tokenVersion = 0) {
+  const token = jwt.sign({ sub: userId, ver: tokenVersion }, process.env.JWT_SECRET, { expiresIn: '7d' });
   res.cookie('token', token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -67,16 +67,22 @@ router.post('/login', authLimiter, validate(loginSchema), async (req, res, next)
       return res.status(401).json({ message: 'Invalid email or password' });
     }
     if (user.isSuspended) return res.status(403).json({ message: 'Account suspended' });
-    setTokenCookie(res, user._id.toString());
+    setTokenCookie(res, user._id.toString(), Number(user.tokenVersion || 0));
     res.json({ user: publicUser(user) });
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/logout', (req, res) => {
-  res.clearCookie('token');
-  res.json({ message: 'Logged out' });
+router.post('/logout', ...protect, async (req, res, next) => {
+  try {
+    req.user.tokenVersion = Number(req.user.tokenVersion || 0) + 1;
+    await req.user.save();
+    res.clearCookie('token');
+    res.json({ message: 'Logged out' });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get('/me', ...protect, (req, res) => {

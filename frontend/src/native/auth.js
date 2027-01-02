@@ -8,7 +8,10 @@ export function AuthProvider({ children }) {
   const [initializing, setInitializing] = useState(true);
   useEffect(() => {
     let active = true;
-    api.auth.me().then((data) => active && setUser(data?.user || null))
+    const authTimeout = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('CampusRide auth check timed out.')), 8000);
+    });
+    Promise.race([api.auth.me(), authTimeout]).then((data) => active && setUser(data?.user || null))
       .catch(() => active && setUser(null))
       .finally(() => active && setInitializing(false));
     return () => { active = false; };

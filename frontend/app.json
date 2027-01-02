@@ -6,6 +6,9 @@
     "orientation": "portrait",
     "scheme": "campusride",
     "userInterfaceStyle": "light",
+    "web": {
+      "bundler": "metro"
+    },
     "icon": "./assets/campusride-logo.png",
     "splash": {
       "image": "./assets/campusride-logo.png",

@@ -93,6 +93,11 @@ const verifyRiderSchema = Joi.object({
   verificationStatus: Joi.string().valid('verified', 'rejected').required(),
 });
 
+const settlementSchema = Joi.object({
+  settlementReference: Joi.string().trim().min(4).max(120).required(),
+  settlementEvidenceUrl: Joi.string().uri().allow('').max(500),
+});
+
 module.exports = {
   registerSchema,
   verifySchema,
@@ -106,4 +111,5 @@ module.exports = {
   sosSchema,
   reviewSchema,
   verifyRiderSchema,
+  settlementSchema,
 };

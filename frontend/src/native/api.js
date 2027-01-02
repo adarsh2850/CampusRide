@@ -1,6 +1,24 @@
 import CookieManager from '@react-native-cookies/cookies';
 
-export const API_BASE = (process.env.EXPO_PUBLIC_API_URL || 'http://10.218.76.235:5000').replace(/\/$/, '');
+function validateApiBase(value) {
+  const url = new URL(value);
+  if (url.protocol === 'https:') return value.replace(/\/$/, '');
+  if (url.protocol !== 'http:') throw new Error('API URL must use HTTP or HTTPS.');
+  const host = url.hostname.toLowerCase();
+  const privateLan =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '10.0.2.2' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+  if (!privateLan) throw new Error('Public API URLs must use HTTPS.');
+  return value.replace(/\/$/, '');
+}
+
+export const API_BASE = validateApiBase(
+  process.env.EXPO_PUBLIC_API_URL || 'http://10.218.76.235:5000'
+);
 
 export class ApiError extends Error {
   constructor(message, status = 0, details = []) {
@@ -104,7 +122,7 @@ export const api = {
       request(`/bookings/${id}/respond`, { method: 'PATCH', body: { action } }),
     start: (id, otp) => request(`/bookings/${id}/start`, { method: 'PATCH', body: { otp } }),
     complete: (id) => request(`/bookings/${id}/complete`, { method: 'PATCH' }),
-    pay: (id) => request(`/bookings/${id}/pay`, { method: 'PATCH' }),
+    pay: (id, payload) => request(`/bookings/${id}/pay`, { method: 'PATCH', body: payload }),
   },
   safety: {
     sos: (payload) => request('/safety/sos', { method: 'POST', body: payload }),
@@ -122,5 +140,6 @@ export const api = {
         method: 'PATCH',
         body: { verificationStatus },
       }),
+    pendingSettlements: () => request('/admin/bookings/pending-settlement'),
   },
 };

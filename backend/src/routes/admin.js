@@ -1,5 +1,6 @@
 const express = require('express');
 const User = require('../models/User');
+const Booking = require('../models/Booking');
 const { protect, requireRole } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { verifyRiderSchema } = require('../validators/schemas');
@@ -13,6 +14,26 @@ router.get('/riders/pending', ...protect, requireRole('admin'), async (req, res,
       '-passwordHash -emailOtpHash'
     );
     res.json({ riders: riders.map(publicUser) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/bookings/pending-settlement', ...protect, requireRole('admin'), async (req, res, next) => {
+  try {
+    const bookings = await Booking.find({ status: 'completed', paymentStatus: 'pending' })
+      .populate('commuterId', 'name email')
+      .populate({ path: 'rideId', populate: { path: 'riderId', select: 'name email' } })
+      .sort({ createdAt: -1 });
+    res.json({
+      bookings: bookings.map((booking) => ({
+        id: booking._id,
+        rideId: booking.rideId?._id,
+        commuter: booking.commuterId,
+        rider: booking.rideId?.riderId,
+        createdAt: booking.createdAt,
+      })),
+    });
   } catch (err) {
     next(err);
   }

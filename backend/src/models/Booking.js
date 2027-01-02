@@ -21,6 +21,10 @@ const bookingSchema = new mongoose.Schema(
       default: 'pending',
     },
     paymentStatus: { type: String, enum: ['pending', 'settled'], default: 'pending' },
+    settlementReference: { type: String, default: '' },
+    settlementEvidenceUrl: { type: String, default: '' },
+    settledAt: { type: Date },
+    settledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );

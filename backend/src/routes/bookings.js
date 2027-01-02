@@ -1,9 +1,9 @@
 const express = require('express');
 const Ride = require('../models/Ride');
 const Booking = require('../models/Booking');
-const { protect } = require('../middleware/auth');
+const { protect, requireRole } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { bookingSchema, respondSchema, startSchema } = require('../validators/schemas');
+const { bookingSchema, respondSchema, startSchema, settlementSchema } = require('../validators/schemas');
 const { generateNumericOtp, safeEqual } = require('../utils/otp');
 const { publicBooking } = require('./presenters');
 const { emitToUser } = require('../sockets');
@@ -145,17 +145,20 @@ router.patch('/:id/complete', ...protect, async (req, res, next) => {
   }
 });
 
-router.patch('/:id/pay', ...protect, async (req, res, next) => {
+router.patch('/:id/pay', ...protect, requireRole('admin'), validate(settlementSchema), async (req, res, next) => {
   try {
     const booking = await Booking.findById(req.params.id);
     if (!booking || booking.status !== 'completed') {
       return res.status(409).json({ message: 'Payment can be marked after the ride is completed' });
     }
-    const ride = await Ride.findById(booking.rideId);
-    const isParty =
-      String(booking.commuterId) === String(req.user._id) || String(ride.riderId) === String(req.user._id);
-    if (!isParty) return res.status(403).json({ message: 'Not allowed' });
+    if (booking.paymentStatus === 'settled') {
+      return res.status(409).json({ message: 'Payment already settled' });
+    }
     booking.paymentStatus = 'settled';
+    booking.settlementReference = req.body.settlementReference;
+    booking.settlementEvidenceUrl = req.body.settlementEvidenceUrl || '';
+    booking.settledAt = new Date();
+    booking.settledBy = req.user._id;
     await booking.save();
     res.json({ booking: publicBooking(booking, req.user._id) });
   } catch (err) {

@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ['commuter', 'rider', 'admin'], default: 'commuter' },
     isEmailVerified: { type: Boolean, default: false },
     isSuspended: { type: Boolean, default: false },
+    tokenVersion: { type: Number, default: 0 },
     phone: { type: String, default: '' },
     department: { type: String, default: '' },
     year: { type: String, default: '' },

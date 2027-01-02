@@ -1,4 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,6 +16,7 @@ import {
   NativeModules,
   PermissionsAndroid,
   Pressable,
+  Platform,
   ScrollView,
   Share,
   StyleSheet,
@@ -259,8 +267,9 @@ const map=L.map('map',{zoomControl:true}).setView([28.6139,77.209],14);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
 let marker=L.marker([28.6139,77.209],{draggable:true}).addTo(map);
 function setPickup(lat,lng){marker.setLatLng([lat,lng]);map.panTo([lat,lng]);}
-marker.on('dragend',()=>{const p=marker.getLatLng();window.ReactNativeWebView.postMessage(JSON.stringify({type:'pickup',lat:p.lat,lng:p.lng}))});
-map.on('click',e=>{marker.setLatLng(e.latlng);window.ReactNativeWebView.postMessage(JSON.stringify({type:'pickup',lat:e.latlng.lat,lng:e.latlng.lng}))});
+function sendPickup(lat,lng){const payload=JSON.stringify({type:'pickup',lat,lng});if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(payload);else window.parent.postMessage(payload,'*')}
+marker.on('dragend',()=>{const p=marker.getLatLng();sendPickup(p.lat,p.lng)});
+map.on('click',e=>{marker.setLatLng(e.latlng);sendPickup(e.latlng.lat,e.latlng.lng)});
 window.addEventListener('message',e=>{try{const data=JSON.parse(e.data);if(data.type==='setPickup')setPickup(data.lat,data.lng)}catch(_){}})
 document.addEventListener('message',e=>{try{const data=JSON.parse(e.data);if(data.type==='setPickup')setPickup(data.lat,data.lng)}catch(_){}})
 </script></body></html>`;
@@ -277,6 +286,48 @@ function updateRider(lat,lng){marker.setLatLng([lat,lng]);map.panTo([lat,lng]);}
 window.addEventListener('message',e=>{try{const data=JSON.parse(e.data);if(data.type==='rider')updateRider(data.lat,data.lng)}catch(_){}})
 document.addEventListener('message',e=>{try{const data=JSON.parse(e.data);if(data.type==='rider')updateRider(data.lat,data.lng)}catch(_){}})
 </script></body></html>`;
+
+const CampusMap = forwardRef(function CampusMap({ html, style, onMessage }, ref) {
+  const webViewRef = useRef(null);
+  const iframeRef = useRef(null);
+  useImperativeHandle(ref, () => ({
+    postMessage: (message) => {
+      if (Platform.OS === 'web') {
+        iframeRef.current?.contentWindow?.postMessage(message, '*');
+      } else {
+        webViewRef.current?.postMessage(message);
+      }
+    },
+  }), []);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return undefined;
+    const listener = (event) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      onMessage?.({ nativeEvent: { data: event.data } });
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [onMessage]);
+  if (Platform.OS === 'web') {
+    return React.createElement('iframe', {
+      ref: iframeRef,
+      srcDoc: html,
+      sandbox: 'allow-scripts allow-same-origin',
+      style: { width: '100%', height: '100%', border: 0 },
+    });
+  }
+  return (
+    <WebView
+      ref={webViewRef}
+      style={style}
+      source={{ html }}
+      onMessage={onMessage}
+      javaScriptEnabled
+      domStorageEnabled
+      originWhitelist={['*']}
+    />
+  );
+});
 
 function localDateInput() {
   const now = new Date();
@@ -322,6 +373,14 @@ function Field({ label, value, onChangeText, ...props }) {
 
 function AuthField({ label, value, onChangeText, ...props }) {
   const { theme } = useTheme();
+  const webTextStyle =
+    Platform.OS === 'web'
+      ? {
+          WebkitTextFillColor: theme.text,
+          caretColor: theme.primary,
+          outlineStyle: 'none',
+        }
+      : {};
   return (
     <>
       <Text style={[authStyles.label, { color: theme.text }]}>{label}</Text>
@@ -330,10 +389,12 @@ function AuthField({ label, value, onChangeText, ...props }) {
           backgroundColor: theme.mode === 'dark' ? '#202A36' : '#F8FAFC',
           borderColor: theme.border,
           color: theme.text,
-        }]}
+        }, webTextStyle]}
         value={value}
         onChangeText={onChangeText}
-        placeholderTextColor="#7B8495"
+        placeholderTextColor={theme.muted}
+        selectionColor={theme.primary}
+        caretHidden={false}
         {...props}
       />
     </>
@@ -497,8 +558,8 @@ export function LoginScreen({ navigation }) {
       <View style={[authStyles.card, { backgroundColor: theme.surfaceGlass, borderColor: theme.border }]}>
         <GlassLayer />
         {error ? <Text style={authStyles.error}>{error}</Text> : null}
-        <AuthField label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-        <AuthField label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+        <AuthField label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+        <AuthField label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
         <AuthButton title={busy ? 'Signing in...' : 'Login'} disabled={busy} onPress={submit} />
         <AuthButton title="Create account" secondary onPress={() => navigation.navigate('Register')} />
       </View>
@@ -542,9 +603,9 @@ export function RegisterScreen({ navigation }) {
         <GlassLayer />
         {error ? <Text style={authStyles.error}>{error}</Text> : null}
         <AuthField label="Full name" value={name} onChangeText={setName} />
-        <AuthField label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
+        <AuthField label="Email address" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
         <AuthField label="Mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="9876543210 or +91 9876543210" />
-        <AuthField label="Password (8+ characters)" value={password} onChangeText={setPassword} secureTextEntry />
+        <AuthField label="Password (8+ characters)" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
         <Text style={authStyles.label}>Register as</Text>
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
           {[
@@ -784,10 +845,9 @@ export function SearchScreen({ navigation }) {
         <View style={[searchStyles.card, { backgroundColor: theme.surfaceGlass, borderColor: theme.border }]}>
           <GlassLayer />
           <Text style={[searchStyles.label, { color: theme.text }]}>Pickup node</Text>
-          <WebView
+          <CampusMap
             ref={mapRef}
             style={searchStyles.map}
-            source={{ html: SEARCH_MAP_HTML }}
             onMessage={(event) => {
               try {
                 const data = JSON.parse(event.nativeEvent.data);
@@ -796,9 +856,7 @@ export function SearchScreen({ navigation }) {
                 console.warn('CampusRide map message failed.', error?.message || error);
               }
             }}
-            javaScriptEnabled
-            domStorageEnabled
-            originWhitelist={['*']}
+            html={SEARCH_MAP_HTML}
           />
           <Text style={[searchStyles.pickupName, { color: theme.text }]}>{pickupName}</Text>
           <Pressable disabled={locationBusy} onPress={useCurrentLocation} style={searchStyles.locationButton}>
@@ -912,9 +970,8 @@ function BookingCard({ booking, user, navigation, reload }) {
   const respond = async (action) => { try { await api.bookings.respond(booking.id, action); reload(); } catch (e) { Alert.alert('Response failed', errorText(e)); } };
   const start = async () => { try { await api.bookings.start(booking.id, otp); reload(); } catch (e) { Alert.alert('Start failed', errorText(e)); } };
   const complete = async () => { try { await api.bookings.complete(booking.id); reload(); } catch (e) { Alert.alert('Complete failed', errorText(e)); } };
-  const pay = async () => { try { await api.bookings.pay(booking.id); reload(); } catch (e) { Alert.alert('Payment failed', errorText(e)); } };
   const submitReview = async () => { try { await api.reviews.create({ rideId: booking.rideId, rating, tags: [], comment }); setReview(false); Alert.alert('Thanks', 'Review submitted.'); } catch (e) { Alert.alert('Review failed', errorText(e)); } };
-  return <View style={[styles.card, { backgroundColor: theme.surfaceGlass, borderColor: theme.border }]}><GlassLayer /><Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>Booking {booking.id.slice(-6).toUpperCase()}</Text><Text style={[styles.muted, { marginTop: 5, color: theme.muted }]}>Status: {booking.status} · Payment: {booking.paymentStatus}</Text>{booking.startOtp && <View style={[styles.chip, { marginTop: 10 }]}><Text style={styles.chipText}>Start code: {booking.startOtp}</Text></View>}{booking.status === 'pending' && isRider && <View style={styles.row}><Button compact title="Accept" onPress={() => respond('accept')} /><Button compact title="Reject" danger onPress={() => respond('reject')} /></View>}{booking.status === 'accepted' && isRider && <><Field label="Commuter's 4-digit start code" value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={4} /><Button title="Start ride" onPress={start} /></>}{booking.status === 'in_progress' && isRider && <Button title="Complete ride" onPress={complete} />}{booking.status === 'in_progress' && <Button title="Open trip room" secondary onPress={() => navigation.navigate('TripRoom', { booking })} />}{booking.status === 'completed' && <><Button title="Mark as paid" secondary onPress={pay} /><Button title="Submit review" secondary onPress={() => setReview(true)} /></>}<Modal visible={review} transparent animationType="fade" onRequestClose={() => setReview(false)}><View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}><View style={styles.card}><Text style={styles.h2}>Rate this ride</Text><View style={styles.row}>{[1,2,3,4,5].map((n) => <Pressable key={n} onPress={() => setRating(n)}><Ionicons name={n <= rating ? 'star' : 'star-outline'} size={30} color={colors.warning} /></Pressable>)}</View><Field label="Optional comment" value={comment} onChangeText={setComment} multiline /><Button title="Submit review" onPress={submitReview} /><Button title="Cancel" secondary onPress={() => setReview(false)} /></View></View></Modal></View>;
+  return <View style={[styles.card, { backgroundColor: theme.surfaceGlass, borderColor: theme.border }]}><GlassLayer /><Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>Booking {booking.id.slice(-6).toUpperCase()}</Text><Text style={[styles.muted, { marginTop: 5, color: theme.muted }]}>Status: {booking.status} · Payment: {booking.paymentStatus}</Text>{booking.startOtp && <View style={[styles.chip, { marginTop: 10 }]}><Text style={styles.chipText}>Start code: {booking.startOtp}</Text></View>}{booking.status === 'pending' && isRider && <View style={styles.row}><Button compact title="Accept" onPress={() => respond('accept')} /><Button compact title="Reject" danger onPress={() => respond('reject')} /></View>}{booking.status === 'accepted' && isRider && <><Field label="Commuter's 4-digit start code" value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={4} /><Button title="Start ride" onPress={start} /></>}{booking.status === 'in_progress' && isRider && <Button title="Complete ride" onPress={complete} />}{booking.status === 'in_progress' && <Button title="Open trip room" secondary onPress={() => navigation.navigate('TripRoom', { booking })} />}{booking.status === 'completed' && <><Button title="Payment settlement pending" secondary disabled /><Button title="Submit review" secondary onPress={() => setReview(true)} /></>}<Modal visible={review} transparent animationType="fade" onRequestClose={() => setReview(false)}><View style={{ flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 }}><View style={styles.card}><Text style={styles.h2}>Rate this ride</Text><View style={styles.row}>{[1,2,3,4,5].map((n) => <Pressable key={n} onPress={() => setRating(n)}><Ionicons name={n <= rating ? 'star' : 'star-outline'} size={30} color={colors.warning} /></Pressable>)}</View><Field label="Optional comment" value={comment} onChangeText={setComment} multiline /><Button title="Submit review" onPress={submitReview} /><Button title="Cancel" secondary onPress={() => setReview(false)} /></View></View></Modal></View>;
 }
 
 export function TripsScreen({ navigation }) {
@@ -1203,11 +1260,24 @@ export function AiAssistantScreen() {
 
 export function AdminScreen() {
   const [riders, setRiders] = useState([]);
+  const [settlements, setSettlements] = useState([]);
+  const [references, setReferences] = useState({});
+  const [evidence, setEvidence] = useState({});
   const [busy, setBusy] = useState(true);
-  const load = async () => { setBusy(true); try { const data = await api.admin.pendingRiders(); setRiders(data.riders || []); } catch (e) { Alert.alert('Admin data unavailable', errorText(e)); } finally { setBusy(false); } };
+  const load = async () => { setBusy(true); try { const [riderData, settlementData] = await Promise.all([api.admin.pendingRiders(), api.admin.pendingSettlements()]); setRiders(riderData.riders || []); setSettlements(settlementData.bookings || []); } catch (e) { Alert.alert('Admin data unavailable', errorText(e)); } finally { setBusy(false); } };
   useEffect(() => { load(); }, []);
   const verify = async (id, status) => { try { await api.admin.verifyRider(id, status); load(); } catch (e) { Alert.alert('Verification failed', errorText(e)); } };
-  return <Page><Text style={styles.title}>Admin console</Text><Text style={styles.subtitle}>Verify or reject pending rider documents.</Text>{busy ? <ActivityIndicator color={colors.green} /> : riders.map((r) => <View key={r.id} style={styles.card}><Text style={{ fontWeight: '800' }}>{r.name}</Text><Text style={styles.muted}>{r.email}</Text><Text style={{ marginTop: 6 }}>{r.vehicle?.model} · {r.vehicle?.plateNumber} · DL {r.vehicle?.licenseNumber}</Text><View style={styles.row}><Button compact title="Verify" onPress={() => verify(r.id, 'verified')} /><Button compact title="Reject" danger onPress={() => verify(r.id, 'rejected')} /></View></View>)}{!busy && riders.length === 0 ? <Text style={styles.muted}>No pending riders.</Text> : null}</Page>;
+  const confirmSettlement = async (id) => {
+    const settlementReference = String(references[id] || '').trim();
+    if (settlementReference.length < 4) return Alert.alert('Reference required', 'Enter a UPI/cash settlement reference.');
+    try {
+      await api.bookings.pay(id, { settlementReference, settlementEvidenceUrl: evidence[id] || '' });
+      load();
+    } catch (e) {
+      Alert.alert('Settlement failed', errorText(e));
+    }
+  };
+  return <Page><Text style={styles.title}>Admin console</Text><Text style={styles.subtitle}>Verify riders and confirm completed-payment references.</Text>{busy ? <ActivityIndicator color={colors.green} /> : <><Text style={styles.h2}>Pending rider verification</Text>{riders.map((r) => <View key={r.id} style={styles.card}><Text style={{ fontWeight: '800' }}>{r.name}</Text><Text style={styles.muted}>{r.email}</Text><Text style={{ marginTop: 6 }}>{r.vehicle?.model} · {r.vehicle?.plateNumber} · DL {r.vehicle?.licenseNumber}</Text><View style={styles.row}><Button compact title="Verify" onPress={() => verify(r.id, 'verified')} /><Button compact title="Reject" danger onPress={() => verify(r.id, 'rejected')} /></View></View>)}{riders.length === 0 ? <Text style={styles.muted}>No pending riders.</Text> : null}<Text style={styles.h2}>Pending settlement confirmation</Text>{settlements.map((booking) => <View key={booking.id} style={styles.card}><Text style={{ fontWeight: '800' }}>Booking {booking.id.slice(-6).toUpperCase()}</Text><Text style={styles.muted}>Commuter: {booking.commuter?.name} · Rider: {booking.rider?.name}</Text><Field label="UPI/cash reference" value={references[booking.id] || ''} onChangeText={(value) => setReferences((prev) => ({ ...prev, [booking.id]: value }))} /><Field label="Evidence URL (optional)" value={evidence[booking.id] || ''} onChangeText={(value) => setEvidence((prev) => ({ ...prev, [booking.id]: value }))} autoCapitalize="none" /><Button title="Confirm settlement" onPress={() => confirmSettlement(booking.id)} /></View>)}{settlements.length === 0 ? <Text style={styles.muted}>No pending settlements.</Text> : null}</>}</Page>;
 }
 
 export function TripRoomScreen({ route }) {
@@ -1226,7 +1296,7 @@ export function TripRoomScreen({ route }) {
     let s;
     (async () => {
       const header = await cookieHeader();
-      s = io(API_BASE, { path: '/socket.io', transports: ['websocket'], extraHeaders: header ? { Cookie: header } : {}, autoConnect: true });
+      s = io(API_BASE, { path: '/socket.io', transports: ['websocket'], extraHeaders: header ? { Cookie: header } : {}, withCredentials: true, autoConnect: true });
       s.on('connect', () => { if (active) { setConnected(true); s.emit('ride:join', rideId, (ack) => !ack?.ok && Alert.alert('Trip room unavailable')); } });
       s.on('disconnect', () => active && setConnected(false));
       s.on('location:rider', (payload) => active && setRiderLocation(payload));
@@ -1261,5 +1331,5 @@ export function TripRoomScreen({ route }) {
   const sos = async () => { setSosBusy(true); try { const { status } = await Location.requestForegroundPermissionsAsync(); if (status !== 'granted') throw new Error('Location permission required'); const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }); await api.safety.sos({ bookingId: booking.id, lat: loc.coords.latitude, lng: loc.coords.longitude, note: 'SOS from mobile app' }); Alert.alert('SOS sent', 'Emergency contact and campus admins were alerted.'); } catch (e) { Alert.alert('SOS failed', errorText(e)); } finally { setSosBusy(false); } };
   const share = () => Share.share({ message: `CampusRide live trip: campusride://trip/${booking.id}` });
   const pay = async () => { const stored = await AsyncStorage.getItem('campusride:upi'); if (!stored) return Alert.alert('UPI ID missing', 'Add your UPI ID in Profile first.'); const amount = 40; await Linking.openURL(`upi://pay?pa=${encodeURIComponent(stored)}&pn=CampusRide&am=${amount}&cu=INR`); };
-  return <Page scroll={false}><ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Trip room</Text><Text style={styles.subtitle}>{connected ? 'Live connection ready' : 'Connecting...'}</Text><WebView ref={mapRef} style={styles.map} source={{ html: TRIP_MAP_HTML }} javaScriptEnabled domStorageEnabled originWhitelist={['*']} /><View style={styles.row}><Button compact title="Share live trip" secondary onPress={share} /><Button compact title="Pay via UPI" secondary onPress={pay} /></View><Button title={sosBusy ? 'Sending SOS...' : 'SOS — alert admins'} danger disabled={sosBusy} onPress={sos} /><Text style={styles.h2}>Pickup chat</Text>{messages.map((m, i) => <View key={i} style={styles.card}><Text>{m.text}</Text><Text style={styles.muted}>{new Date(m.at).toLocaleTimeString()}</Text></View>)}<Field label="Message" value={text} onChangeText={setText} /><Button title="Send" onPress={send} /></ScrollView></Page>;
+  return <Page scroll={false}><ScrollView contentContainerStyle={styles.scroll}><Text style={styles.title}>Trip room</Text><Text style={styles.subtitle}>{connected ? 'Live connection ready' : 'Connecting...'}</Text><CampusMap ref={mapRef} style={styles.map} html={TRIP_MAP_HTML} /><View style={styles.row}><Button compact title="Share live trip" secondary onPress={share} /><Button compact title="Pay via UPI" secondary onPress={pay} /></View><Button title={sosBusy ? 'Sending SOS...' : 'SOS — alert admins'} danger disabled={sosBusy} onPress={sos} /><Text style={styles.h2}>Pickup chat</Text>{messages.map((m, i) => <View key={i} style={styles.card}><Text>{m.text}</Text><Text style={styles.muted}>{new Date(m.at).toLocaleTimeString()}</Text></View>)}<Field label="Message" value={text} onChangeText={setText} /><Button title="Send" onPress={send} /></ScrollView></Page>;
 }
